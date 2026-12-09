@@ -34,7 +34,6 @@ public class JdbcExecutor {
 
     public JdbcExecutor(DataSource dataSource) {
         this.dataSource = dataSource;
-        super();
     }
 
 
@@ -57,13 +56,13 @@ public class JdbcExecutor {
         }
     }
 
-    public  <T> Optional<T> queryOne(String sql, Binder binder, RowMapper<T> mapper) throws Exception {
+    public  <T> Optional<T> queryOne(String sql, Binder binder, RowMapper<T> mapper) throws SQLException {
         return query(sql, binder,mapper).stream().findFirst();
     }
 
     /** Exécute un INSERT, UPDATE ou DELETE et renvoie le nombre de lignes touchées. */
 
-    public int update(String  sql, Binder binder) throws Exception {
+    public int update(String  sql, Binder binder) throws SQLException {
         var connection = DataSourceUtils.getConnection(dataSource);
         try(var statement = connection.prepareStatement(sql)) {
             binder.bind(statement);
@@ -76,7 +75,7 @@ public class JdbcExecutor {
     }
 
     /** Exécute un INSERT et renvoie l'identifiant généré. */
-    public long insert(String  sql, Binder binder) throws Exception {
+    public long insert(String  sql, Binder binder) throws SQLException {
         var connection = DataSourceUtils.getConnection(dataSource);
 
         try(var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS )) {
