@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Les modifications d'un fichier par la PR.
+     * Les modifications d'un fichier par la PR.
  *
  * @param path    chemin dans la nouvelle version (l'ancien chemin si le fichier est supprimé)
  * @param oldPath chemin avant la PR (égal à {@code path} sauf renommage)
