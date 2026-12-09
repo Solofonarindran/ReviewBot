@@ -20,7 +20,7 @@ public interface FindingStore {
     /**
      * Enregistre plusieurs problèmes d'un coup (même règle que {@link #save}).
      */
-    List<Finding> saveAll(List<Finding> findings) throws Exception;
+    List<Finding> saveAll(List<Finding> findings) throws SQLException;
 
     Optional<Finding> findById(long id) throws Exception;
 
