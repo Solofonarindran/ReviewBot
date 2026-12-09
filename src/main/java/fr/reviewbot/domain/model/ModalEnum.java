@@ -1,6 +1,15 @@
 package fr.reviewbot.domain.model;
 
 public class ModalEnum {
+
+    /** Ce que la PR fait à un fichier. */
+    public enum ChangeKind {
+        ADDED,
+        MODIFIED,
+        DELETED,
+        RENAMED
+    }
+
     public static  enum Platform {
         GITHUB,
         GITLAB,
