@@ -33,7 +33,7 @@ public class JdbcFindingStore implements FindingStore {
     }
 
     @Override
-    public Finding save(Finding f) throws Exception {
+    public Finding save(Finding f) throws SQLException {
         if (!Unset.isSaved(f.id())) {
             var createdAt = Sql.toTimestamp(Unset.isSet(f.createdAt()) ? f.createdAt() : clock.instant());
             long id = jdbc.insert(
@@ -89,7 +89,7 @@ public class JdbcFindingStore implements FindingStore {
 
     @Override
     @Transactional
-    public List<Finding> saveAll(List<Finding> findings) throws Exception {
+    public List<Finding> saveAll(List<Finding> findings) throws SQLException {
         List<Finding> saved = new ArrayList<>(findings.size());
         for (Finding finding : findings) {
             saved.add(save(finding));
@@ -98,7 +98,7 @@ public class JdbcFindingStore implements FindingStore {
     }
 
     @Override
-    public Optional<Finding> findById(long id) throws Exception {
+    public Optional<Finding> findById(long id) throws SQLException {
         return jdbc.queryOne("SELECT " + COLUMNS + " FROM finding WHERE id = ?",
                 ps -> ps.setLong(1, id), JdbcFindingStore::map);
     }
