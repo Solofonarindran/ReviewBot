@@ -6,6 +6,7 @@ import fr.reviewbot.domain.model.ModalEnum;
 import fr.reviewbot.domain.model.Unset;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -43,7 +44,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
     }
 
     @Override
-    public JobQueueEntry enqueue(long reviewId) throws Exception {
+    public JobQueueEntry enqueue(long reviewId) throws InterruptedException, SQLException {
         var now = Sql.toTimestamp(clock.instant());
         long id = jdbc.insert(
                 "INSERT INTO job_queue (review_id, state, attempts, created_at, updated_at) VALUES (?,?,?,?,?)",
@@ -63,7 +64,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
      * conditionnelle (state = 'QUEUED') par sécurité.
      */
     @Override
-    public synchronized Optional<JobQueueEntry> claimNext(String workerName, Duration lockDuration) throws Exception {
+    public synchronized Optional<JobQueueEntry> claimNext(String workerName, Duration lockDuration) throws InterruptedException, SQLException {
         for (int attempt = 0; attempt < MAX_CLAIM_TRIES; attempt++) {
             Optional<Long> candidate = jdbc.queryOne(NEXT_READY_JOB, ps -> { }, rs -> rs.getLong(1));
             if (candidate.isEmpty()) {
@@ -88,7 +89,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
     }
 
     @Override
-    public JobQueueEntry markDone(long jobId) throws Exception {
+    public JobQueueEntry markDone(long jobId) throws InterruptedException, SQLException {
         int rows = jdbc.update(
                 "UPDATE job_queue SET state = 'DONE', locked_by = NULL, locked_until = NULL, updated_at = ? "
                         + "WHERE id = ?",
@@ -100,7 +101,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
     }
 
     @Override
-    public JobQueueEntry markFailed(long jobId, String error, int maxAttempts) throws Exception {
+    public JobQueueEntry markFailed(long jobId, String error, int maxAttempts) throws SQLException {
         JobQueueEntry job = findById(jobId)
                 .orElseThrow(() -> new RuntimeException("Tâche introuvable : " + jobId, null));
         var next = job.attempts() >= maxAttempts ? ModalEnum.JobState.FAILED : ModalEnum.JobState.QUEUED;
@@ -117,7 +118,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
     }
 
     @Override
-    public int releaseExpired(int maxAttempts) throws Exception {
+    public int releaseExpired(int maxAttempts) throws SQLException {
         var now = Sql.toTimestamp(clock.instant());
         String message = "Verrou expiré : le worker s'est arrêté avant la fin de la tâche";
         int failed = releaseExpiredTo(ModalEnum.JobState.FAILED, "attempts >= ?", maxAttempts, message, now);
@@ -126,7 +127,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
     }
 
     private int releaseExpiredTo(ModalEnum.JobState next, String attemptsCondition, int maxAttempts,
-                                 String message, java.sql.Timestamp now) throws Exception {
+                                 String message, java.sql.Timestamp now) throws SQLException {
         return jdbc.update(
                 "UPDATE job_queue SET state = ?, last_error = ?, locked_by = NULL, locked_until = NULL, "
                         + "updated_at = ? WHERE state = 'RUNNING' AND locked_until < ? AND " + attemptsCondition,
@@ -140,7 +141,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
     }
 
     @Override
-    public Optional<JobQueueEntry> findById(long jobId) throws Exception {
+    public Optional<JobQueueEntry> findById(long jobId) throws SQLException {
         return jdbc.queryOne("SELECT " + COLUMNS + " FROM job_queue WHERE id = ?",
                 ps -> ps.setLong(1, jobId), JdbcJobQueueStore::map);
     }
@@ -157,7 +158,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
                 ps -> ps.setString(1, state.name()), rs -> rs.getLong(1)).orElse(0L);
     }
 
-    private JobQueueEntry afterUpdate(int rows, long jobId) throws Exception {
+    private JobQueueEntry afterUpdate(int rows, long jobId) throws SQLException {
         if (rows == 0) {
             throw new RuntimeException("Tâche introuvable : " + jobId, null);
         }
