@@ -145,6 +145,7 @@ public final class UnifiedDiffParser {
         private int newRemaining;
         private int nextNewLine;
         private final List<Integer> added = new ArrayList<>();
+        private final List<String> newLines = new ArrayList<>();
 
         HunkBuilder(int oldStart, int oldCount, int newStart, int newCount) {
             this.newStart = newStart;
@@ -169,6 +170,7 @@ public final class UnifiedDiffParser {
                 return;
             } else {
                 nextNewLine++;
+                newLines.add(line.isEmpty() ? "" : line.substring(1));
                 oldRemaining--;
                 newRemaining--;
             }
