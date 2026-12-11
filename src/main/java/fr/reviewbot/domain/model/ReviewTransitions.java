@@ -3,7 +3,7 @@ package fr.reviewbot.domain.model;
 import java.time.Instant;
 
 /**
- * Les changements d'état d'une revue. Une revue est un record immuable : chaque transition en fabrique une copie.
+     * Les changements d'état d'une revue. Une revue est un record immuable : chaque transition en fabrique une copie.
  */
 public final class ReviewTransitions {
 
@@ -39,6 +39,14 @@ public final class ReviewTransitions {
     public static Review cancelled(Review r, Instant now) {
         return copy(r, ModalEnum.ReviewStatus.CANCELLED, r.verdict(), r.blockingCount(), r.majorCount(), r.minorCount(),
                 r.errorMessage(), r.configSnapshot(), r.startedAt(), now);
+    }
+
+    /** Le verdict d'une revue terminée, d'après le nombre de problèmes bloquants et majeurs. */
+    static ModalEnum.Verdict verdictFor(int blocking, int major) {
+        if (blocking > 0) {
+            return ModalEnum.Verdict.BLOCKING;
+        }
+        return major > 0 ? ModalEnum.Verdict.TO_FIX : ModalEnum.Verdict.APPROVED;
     }
 
     private static Review copy(Review r, ModalEnum.ReviewStatus status, ModalEnum.Verdict verdict, int blocking, int major, int minor,
