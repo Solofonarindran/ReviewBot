@@ -41,4 +41,9 @@ public record FileDiff(String path, String oldPath, ModalEnum.ChangeKind kind, b
     public boolean addsLine(int line) {
         return hunks.stream().anyMatch(hunk -> hunk.addedLines().contains(line));
     }
+
+    /** Vrai si cette ligne (nouvelle version) est dans une zone du diff, modifiée ou simplement affichée en contexte. */
+    public boolean coversLine(int line) {
+        return hunks.stream().anyMatch(hunk -> hunk.covers(line));
+    }
 }
