@@ -9,7 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import java.nio.file.Path;
 
 /**
- * Le modèle de langage local. Absent par défaut : il faut {@code reviewbot.llm.enabled=true} pour l'activer
+     * Le modèle de langage local. Absent par défaut : il faut {@code reviewbot.llm.enabled=true} pour l'activer
  * (sans lui, la revue ne produit aucun problème). Le fichier .gguf n'est chargé qu'à la première revue.
  */
 @Configuration(proxyBeanMethods = false)
