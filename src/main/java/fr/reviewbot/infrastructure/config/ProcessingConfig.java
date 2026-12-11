@@ -2,6 +2,7 @@ package fr.reviewbot.infrastructure.config;
 
 import fr.reviewbot.application.port.in.ProcessJobs;
 import fr.reviewbot.application.port.out.*;
+import fr.reviewbot.infrastructure.out.llm.LlmReviewAnalysis;
 import fr.reviewbot.service.JobRunner;
 import fr.reviewbot.service.NoAnalysis;
 import fr.reviewbot.domain.model.ModalEnum;
@@ -16,6 +17,7 @@ import org.springframework.transaction.support.TransactionOperations;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 
 /** Câble le traitement des tâches : lecture de la PR, configuration, analyse. */
 @Configuration(proxyBeanMethods = false)
@@ -31,9 +33,14 @@ class ProcessingConfig {
         return new SnakeYamlReviewConfigParser();
     }
 
+    /** Avec le modèle de langage (reviewbot.llm.enabled=true) : relecture par le LLM ; sinon, aucune analyse. */
     @Bean
-    ReviewAnalysis reviewAnalysis() {
-        return new NoAnalysis();
+    ReviewAnalysis reviewAnalysis(Optional<LanguageModel> model,
+                                  @Value("${reviewbot.llm.chunk-chars:5000}") int chunkChars,
+                                  @Value("${reviewbot.llm.max-calls:8}") int maxCalls) {
+        return model
+                .<ReviewAnalysis>map(llm -> new LlmReviewAnalysis(llm, new LlmReviewAnalysis.Settings(chunkChars, maxCalls)))
+                .orElseGet(NoAnalysis::new);
     }
 
     @Bean
