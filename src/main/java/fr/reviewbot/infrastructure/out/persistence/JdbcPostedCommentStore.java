@@ -28,7 +28,7 @@ public class JdbcPostedCommentStore implements PostedCommentStore {
     }
 
     @Override
-    public PostedComment save(PostedComment c) throws Exception {
+    public PostedComment save(PostedComment c) throws SQLException {
         var now = clock.instant();
         if (!Unset.isSaved(c.id())) {
             var postedAt = Sql.toTimestamp(Unset.isSet(c.postedAt()) ? c.postedAt() : now);
@@ -68,7 +68,7 @@ public class JdbcPostedCommentStore implements PostedCommentStore {
     }
 
     @Override
-    public Optional<PostedComment> findById(long id) throws Exception {
+    public Optional<PostedComment> findById(long id) throws SQLException {
         return jdbc.queryOne("SELECT " + COLUMNS + " FROM posted_comment WHERE id = ?",
                 ps -> ps.setLong(1, id), JdbcPostedCommentStore::map);
     }
