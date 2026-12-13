@@ -17,12 +17,16 @@ public final class ReviewTransitions {
     }
 
     /** La revue est terminée : on enregistre le décompte des problèmes et la configuration utilisée. */
+//    public static Review finished(Review r, Instant now, String configSnapshot,
+//                                  int blocking, int major, int minor) {
+//        return copy(r, ModalEnum.ReviewStatus.DONE, r.verdict(), blocking, major, minor,
+//                Unset.TEXT, configSnapshot, r.startedAt(), now);
+//    }
     public static Review finished(Review r, Instant now, String configSnapshot,
                                   int blocking, int major, int minor) {
-        return copy(r, ModalEnum.ReviewStatus.DONE, r.verdict(), blocking, major, minor,
+        return copy(r, ModalEnum.ReviewStatus.DONE, verdictFor(blocking, major), blocking, major, minor,
                 Unset.TEXT, configSnapshot, r.startedAt(), now);
     }
-
     /** La revue a échoué définitivement. */
     public static Review failed(Review r, Instant now, String error) {
         return copy(r, ModalEnum.ReviewStatus.FAILED, r.verdict(), r.blockingCount(), r.majorCount(), r.minorCount(),
