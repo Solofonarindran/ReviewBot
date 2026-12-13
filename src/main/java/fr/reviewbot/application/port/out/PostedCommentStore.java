@@ -11,9 +11,9 @@ import java.util.Optional;
 public interface PostedCommentStore {
 
     /** Insère le commentaire s'il n'est pas encore enregistré (id = 0), sinon le met à jour. */
-    PostedComment save(PostedComment comment) throws Exception;
+    PostedComment save(PostedComment comment) throws SQLException;
 
-    Optional<PostedComment> findById(long id) throws Exception;
+    Optional<PostedComment> findById(long id) throws SQLException;
 
     /** Commentaires d'une revue, dans l'ordre de publication. */
     List<PostedComment> findByReviewId(long reviewId) throws SQLException;
