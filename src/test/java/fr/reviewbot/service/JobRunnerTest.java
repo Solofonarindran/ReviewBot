@@ -49,6 +49,8 @@ class JobRunnerTest {
     @Autowired
     private FindingStore findings;
     @Autowired
+    private PostedCommentStore comments;
+    @Autowired
     private SecretCipher cipher;
     @Autowired
     private Clock clock;
@@ -82,6 +84,24 @@ class JobRunnerTest {
         }
     }
 
+    /** Fausse publication : garde les commentaires, ou échoue si une erreur est programmée. */
+    private static final class FakePublisher implements CommentPublisher {
+
+        final List<String> bodies = new ArrayList<>();
+        IOException error;
+
+        @Override
+        public String post(RepositoryAccess access, String prNumber, String body) throws IOException {
+            if (error != null) {
+                throw error;
+            }
+            bodies.add(access.fullName() + "#" + prNumber + "\n" + body);
+            return "321";
+        }
+    }
+
+    private final FakePublisher publisher = new FakePublisher();
+
     /** Analyse qui note ce qu'elle a reçu et renvoie des problèmes programmés. */
     private static final class RecordingAnalysis implements ReviewAnalysis {
 
@@ -103,7 +123,7 @@ class JobRunnerTest {
 
     private JobRunner runner(FakeSource source, RecordingAnalysis analysis, int maxAttempts) {
         return new JobRunner(queue, reviews, repositories, findings, source, new SnakeYamlReviewConfigParser(),
-                analysis, cipher, new DirectTransaction(), clock,
+                analysis, cipher, new ReviewPublisher(publisher, comments), new DirectTransaction(), clock,
                 new JobRunner.Settings(maxAttempts, Duration.ofMinutes(10)));
     }
 
@@ -127,12 +147,12 @@ class JobRunnerTest {
     }
 
     @Test
-    void emptyQueueDoesNothing() throws Exception {
+    void emptyQueueDoesNothing() throws SQLException, InterruptedException, IOException {
         assertFalse(runner(new FakeSource(), new RecordingAnalysis(), 3).runNext("w1"));
     }
 
     @Test
-    void aSuccessfulReviewIsDone() throws Exception {
+    void aSuccessfulReviewIsDone() throws SQLException, InterruptedException, IOException {
         var review = queuedReview(savedRepository(true));
         var source = new FakeSource();
         var analysis = new RecordingAnalysis();
@@ -153,7 +173,46 @@ class JobRunnerTest {
     }
 
     @Test
-    void theTokenIsDecryptedAndTheConfigReadAtTheHeadSha() throws Exception {
+    void aFinishedReviewIsCommentedOnThePullRequest() throws SQLException, InterruptedException, IOException {
+        var review = queuedReview(savedRepository(true));
+        var analysis = new RecordingAnalysis();
+        analysis.severities = List.of(ModalEnum.Severity.MAJOR);
+
+        runner(new FakeSource(), analysis, 3).runNext("w1");
+
+        assertEquals(1, publisher.bodies.size());
+        assertEquals("acme/shop#7\n## ReviewBot : à corriger",
+                publisher.bodies.get(0).lines().limit(2).collect(java.util.stream.Collectors.joining("\n")));
+        var posted = comments.findByReviewId(review.id());
+        assertEquals(1, posted.size());
+        assertEquals("321", posted.get(0).platformCommentId());
+    }
+
+    @Test
+    void aCommentFailureDoesNotUndoTheReview() throws SQLException, InterruptedException, IOException {
+        var review = queuedReview(savedRepository(true));
+        publisher.error = new IOException("GitHub refuse");
+
+        runner(new FakeSource(), new RecordingAnalysis(), 3).runNext("w1");
+
+        assertEquals(ModalEnum.ReviewStatus.DONE, reviews.findById(review.id()).get().status());
+        assertEquals(ModalEnum.JobState.DONE, jobOf(review).state());
+        assertTrue(comments.findByReviewId(review.id()).isEmpty());
+    }
+
+    @Test
+    void aFailedReviewIsNotCommented() throws SQLException, InterruptedException, IOException {
+        queuedReview(savedRepository(true));
+        var source = new FakeSource();
+        source.diffError = new IOException("GitHub injoignable");
+
+        runner(source, new RecordingAnalysis(), 1).runNext("w1");
+
+        assertTrue(publisher.bodies.isEmpty());
+    }
+
+    @Test
+    void theTokenIsDecryptedAndTheConfigReadAtTheHeadSha() throws SQLException, InterruptedException, IOException {
         var review = queuedReview(savedRepository(true));
         var source = new FakeSource();
 
@@ -166,7 +225,7 @@ class JobRunnerTest {
     }
 
     @Test
-    void aRepositoryWithoutTokenIsReadAnonymously() throws Exception {
+    void aRepositoryWithoutTokenIsReadAnonymously() throws SQLException, InterruptedException, IOException {
         var saved = repositories.save(Repository.create(ModalEnum.Platform.GITHUB, "acme/open", "https://github.com/acme/open.git",
                 null, cipher.encrypt("hook")));
         var review = reviews.save(Review.queued(saved.id(), "1", "T", "a", "f", "main", "s"));
@@ -179,7 +238,7 @@ class JobRunnerTest {
     }
 
     @Test
-    void theAnalysisReceivesTheDiffWithoutExcludedFiles() throws Exception {
+    void theAnalysisReceivesTheDiffWithoutExcludedFiles() throws SQLException, InterruptedException, IOException {
         queuedReview(savedRepository(true));
         var source = new FakeSource();
         source.config = Optional.of("tools:\n  pmd: false\nexclude:\n  - \"**/gen/**\"\n");
@@ -195,7 +254,7 @@ class JobRunnerTest {
     }
 
     @Test
-    void anInvalidConfigFileDoesNotStopTheReview() throws Exception {
+    void anInvalidConfigFileDoesNotStopTheReview() throws SQLException, InterruptedException, IOException {
         var review = queuedReview(savedRepository(true));
         var source = new FakeSource();
         source.config = Optional.of("tools: [oups\n");
@@ -209,7 +268,7 @@ class JobRunnerTest {
     }
 
     @Test
-    void aFailureRequeuesTheReviewWhileAttemptsRemain() throws Exception {
+    void aFailureRequeuesTheReviewWhileAttemptsRemain() throws SQLException, InterruptedException, IOException {
         var review = queuedReview(savedRepository(true));
         var source = new FakeSource();
         source.diffError = new IOException("GitHub injoignable");
@@ -224,7 +283,7 @@ class JobRunnerTest {
     }
 
     @Test
-    void theLastFailureEndsTheReviewInFailed() throws Exception {
+    void theLastFailureEndsTheReviewInFailed() throws SQLException, InterruptedException, IOException {
         var review = queuedReview(savedRepository(true));
         var source = new FakeSource();
         source.diffError = new IOException("GitHub refuse le jeton (401)");
@@ -242,7 +301,7 @@ class JobRunnerTest {
     }
 
     @Test
-    void anExceptionWithoutMessageUsesItsClassName() throws Exception {
+    void anExceptionWithoutMessageUsesItsClassName() throws SQLException, InterruptedException, IOException {
         var review = queuedReview(savedRepository(true));
         var source = new FakeSource();
         source.diffError = new IOException();
@@ -253,7 +312,7 @@ class JobRunnerTest {
     }
 
     @Test
-    void aDisabledRepositoryCancelsTheReviewWithoutCallingThePlatform() throws Exception {
+    void aDisabledRepositoryCancelsTheReviewWithoutCallingThePlatform() throws SQLException, InterruptedException, IOException {
         var review = queuedReview(savedRepository(false));
         var source = new FakeSource();
 
@@ -286,7 +345,7 @@ class JobRunnerTest {
     void noAnalysisFindsNothing() throws SQLException, InterruptedException {
         var review = queuedReview(savedRepository(true));
         var context = new ReviewContext(review, savedRepositoryAgain(review), ReviewConfig.defaults(),
-                Diffe.empty());
+                fr.reviewbot.domain.model.Diffe.empty());
 
         assertTrue(new NoAnalysis().analyze(context).isEmpty());
     }
@@ -304,4 +363,3 @@ class JobRunnerTest {
         }
     }
 }
-
