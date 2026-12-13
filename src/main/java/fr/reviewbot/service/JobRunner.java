@@ -55,14 +55,15 @@ public final class JobRunner implements ProcessJobs {
     private final ReviewConfigParser configParser;
     private final ReviewAnalysis analysis;
     private final SecretCipher cipher;
+    private final ReviewPublisher publisher;
     private final PullRequestService.Transaction transaction;
     private final Clock clock;
     private final Settings settings;
 
     public JobRunner(JobQueueStore queue, ReviewStore reviews, RepositoryStore repositories, FindingStore findings,
                      PullRequestSource source, ReviewConfigParser configParser, ReviewAnalysis analysis,
-                     SecretCipher cipher, PullRequestService.Transaction transaction, Clock clock,
-                     Settings settings) {
+                     SecretCipher cipher, ReviewPublisher publisher, PullRequestService.Transaction transaction,
+                     Clock clock, Settings settings) {
         this.queue = Objects.requireNonNull(queue, "queue");
         this.reviews = Objects.requireNonNull(reviews, "reviews");
         this.repositories = Objects.requireNonNull(repositories, "repositories");
@@ -71,10 +72,14 @@ public final class JobRunner implements ProcessJobs {
         this.configParser = Objects.requireNonNull(configParser, "configParser");
         this.analysis = Objects.requireNonNull(analysis, "analysis");
         this.cipher = Objects.requireNonNull(cipher, "cipher");
+        this.publisher = Objects.requireNonNull(publisher, "publisher");
         this.transaction = Objects.requireNonNull(transaction, "transaction");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.settings = Objects.requireNonNull(settings, "settings");
     }
+
+    /** Valeur de {@code maxAttempts} qui interdit toute nouvelle tentative : la tâche passe directement en échec. */
+    private static final int NO_RETRY = 0;
 
     @Override
     public boolean runNext(String workerName) throws InterruptedException, SQLException, IOException {
@@ -87,19 +92,19 @@ public final class JobRunner implements ProcessJobs {
     }
 
     private void process(JobQueueEntry job) throws SQLException, InterruptedException, IOException {
-//        try {
-            var review = reviews.findById(job.reviewId())
-                    .orElseThrow(() -> new IllegalStateException("Revue introuvable : " + job.reviewId()));
-            var repository = repositories.findById(review.repositoryId())
-                    .orElseThrow(() -> new IllegalStateException("Dépôt introuvable : " + review.repositoryId()));
-            if (!repository.enabled()) {
-                cancel(job, review);
-            } else {
-                review(job, review, repository);
-            }
-//        } catch (RuntimeException e) {
-//            fail(job, e);
-//        }
+        var review = reviews.findById(job.reviewId());
+        if (review.isEmpty()) {
+            queue.markFailed(job.id(), "Revue introuvable : " + job.reviewId(), NO_RETRY);
+            return;
+        }
+        var repository = repositories.findById(review.get().repositoryId());
+        if (repository.isEmpty()) {
+            fail(job, review.get(), "Dépôt introuvable : " + review.get().repositoryId(), NO_RETRY);
+        } else if (repository.get().enabled()) {
+            review(job, review.get(), repository.get());
+        } else {
+            cancel(job, review.get());
+        }
     }
 
     private void cancel(JobQueueEntry job, Review review) throws SQLException, InterruptedException{
@@ -110,32 +115,42 @@ public final class JobRunner implements ProcessJobs {
         });
     }
 
-    private void review(JobQueueEntry job, Review queued, Repository repository) throws SQLException, IOException, InterruptedException {
+    private void review(JobQueueEntry job, Review queued, Repository repository) throws SQLException, InterruptedException {
         var running = reviews.save(ReviewTransitions.started(queued, clock.instant()));
+        var access = accessOf(repository);
         Analyzed analyzed;
         try {
-            analyzed = analyze(running, repository);
+            analyzed = analyze(running, repository, access);
         } catch (IOException e) {
-            fail(job, running, describe(e));
+            fail(job, running, describe(e), settings.maxAttempts());
             return;
         }
-        transaction.inTransaction(() -> {
+       var finished = transaction.inTransaction(() -> {
             findings.saveAll(analyzed.found());
-            reviews.save(ReviewTransitions.finished(running, clock.instant(), analyzed.config().toSnapshot(),
+            var done = reviews.save(ReviewTransitions.finished(running, clock.instant(), analyzed.config().toSnapshot(),
                     count(analyzed.found(), ModalEnum.Severity.BLOCKING),
                     count(analyzed.found(), ModalEnum.Severity.MAJOR),
                     count(analyzed.found(), ModalEnum.Severity.MINOR)));
-            return queue.markDone(job.id());
-        });
+            queue.markDone(job.id());
+           return done;
+       });
+        publisher.publish(access, finished, analyzed.found());
     }
 
-    private Analyzed analyze(Review review, Repository repository) throws IOException, InterruptedException {
-        var access = new RepositoryAccess(repository.platform(), repository.fullName(), token(repository));
+
+    private RepositoryAccess accessOf(Repository repository) {
+        return new RepositoryAccess(repository.platform(), repository.fullName(), token(repository));
+    }
+
+    private Analyzed analyze(Review review, Repository repository, RepositoryAccess access) throws IOException, InterruptedException {
         var config = readConfig(access, review.headCommitSha());
         var diff = readDiff(access, review, config);
         var found = analysis.analyze(new ReviewContext(review, repository, config, diff));
         return new Analyzed(config, found);
     }
+
+
+
 
     /** Note l'erreur sur la tâche ; la revue suit, dans la même transaction : remise en attente ou échec définitif. */
     private void fail(JobQueueEntry job, Review review, String message) throws SQLException, InterruptedException {
@@ -167,18 +182,20 @@ public final class JobRunner implements ProcessJobs {
     }
 
     private static int count(List<Finding> found, ModalEnum.Severity severity) {
-        return (int) found.stream().filter(f -> f.severity() == severity).count();
+        return  found.stream().filter(f -> f.severity() == severity).mapToInt(e->1).sum();
     }
 
-    /** Note l'erreur sur la tâche ; la revue suit : remise en attente ou échec définitif. */
-    private void fail(JobQueueEntry job, RuntimeException error) throws IOException, SQLException {
-        String message = describe(error);
-        var updated = queue.markFailed(job.id(), message, settings.maxAttempts());
-        reviews.findById(job.reviewId()).ifPresent(review -> {
-            var next = updated.state() == ModalEnum.JobState.FAILED
+
+    /**
+     * Note l'erreur sur la tâche ; la revue suit, dans la même transaction : remise en attente s'il reste des
+     * tentatives, échec définitif sinon.
+     */
+    private void fail(JobQueueEntry job, Review review, String message, int maxAttempts) throws SQLException, InterruptedException {
+        transaction.inTransaction(() -> {
+            var updated = queue.markFailed(job.id(), message, maxAttempts);
+            return reviews.save(updated.state() == ModalEnum.JobState.FAILED
                     ? ReviewTransitions.failed(review, clock.instant(), message)
-                    : ReviewTransitions.requeued(review);
-            reviews.save(next);
+                    : ReviewTransitions.requeued(review));
         });
     }
 
