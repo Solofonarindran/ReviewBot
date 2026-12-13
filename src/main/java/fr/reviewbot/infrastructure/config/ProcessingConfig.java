@@ -2,6 +2,7 @@ package fr.reviewbot.infrastructure.config;
 
 import fr.reviewbot.application.port.in.ProcessJobs;
 import fr.reviewbot.application.port.out.*;
+import fr.reviewbot.infrastructure.out.GitHubCommentPublisher;
 import fr.reviewbot.infrastructure.out.llm.LlmReviewAnalysis;
 import fr.reviewbot.service.JobRunner;
 import fr.reviewbot.service.NoAnalysis;
@@ -9,10 +10,12 @@ import fr.reviewbot.domain.model.ModalEnum;
 import fr.reviewbot.infrastructure.out.GitHubPullRequestSource;
 import fr.reviewbot.infrastructure.out.PlatformRouter;
 import fr.reviewbot.infrastructure.out.SnakeYamlReviewConfigParser;
+import fr.reviewbot.service.ReviewPublisher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.support.TransactionOperations;
+
 
 import java.time.Clock;
 import java.time.Duration;
@@ -26,6 +29,11 @@ class ProcessingConfig {
     @Bean
     PullRequestSource pullRequestSource(@Value("${reviewbot.github.api-url:https://api.github.com}") String githubUrl) {
         return new PlatformRouter(Map.of(ModalEnum.Platform.GITHUB, new GitHubPullRequestSource(githubUrl)));
+    }
+    @Bean
+    CommentPublisher commentPublisher(
+            @Value("${reviewbot.github.api-url:https://api.github.com}") String githubUrl) {
+        return new GitHubCommentPublisher(githubUrl);
     }
 
     @Bean
@@ -52,10 +60,11 @@ class ProcessingConfig {
     @Bean
     ProcessJobs processJobs(JobQueueStore queue, ReviewStore reviews, RepositoryStore repositories,
                             FindingStore findings, PullRequestSource source, ReviewConfigParser parser,
-                            ReviewAnalysis analysis, SecretCipher cipher, TransactionOperations transactions,
-                            Clock clock, JobRunner.Settings settings) {
+                            ReviewAnalysis analysis, SecretCipher cipher, CommentPublisher commentPublisher,
+                            PostedCommentStore comments, TransactionOperations transactions, Clock clock,
+                            JobRunner.Settings settings) {
         return new JobRunner(queue, reviews, repositories, findings, source, parser, analysis, cipher,
-                new SpringTransaction(transactions), clock, settings);
+                new ReviewPublisher(commentPublisher, comments), new SpringTransaction(transactions), clock, settings);
     }
 }
 
