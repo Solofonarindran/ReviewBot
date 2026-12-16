@@ -2,15 +2,10 @@ package fr.reviewbot.infrastructure.config;
 
 import fr.reviewbot.application.port.in.ProcessJobs;
 import fr.reviewbot.application.port.out.*;
-import fr.reviewbot.infrastructure.out.GitHubCommentPublisher;
+import fr.reviewbot.infrastructure.out.*;
 import fr.reviewbot.infrastructure.out.llm.LlmReviewAnalysis;
-import fr.reviewbot.service.JobRunner;
-import fr.reviewbot.service.NoAnalysis;
+import fr.reviewbot.service.*;
 import fr.reviewbot.domain.model.ModalEnum;
-import fr.reviewbot.infrastructure.out.GitHubPullRequestSource;
-import fr.reviewbot.infrastructure.out.PlatformRouter;
-import fr.reviewbot.infrastructure.out.SnakeYamlReviewConfigParser;
-import fr.reviewbot.service.ReviewPublisher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +14,8 @@ import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -41,14 +38,24 @@ class ProcessingConfig {
         return new SnakeYamlReviewConfigParser();
     }
 
-    /** Avec le modèle de langage (reviewbot.llm.enabled=true) : relecture par le LLM ; sinon, aucune analyse. */
+    /**
+     * Les analyses réunies : Checkstyle et PMD (éteints avec reviewbot.static.enabled=false), puis le modèle de
+     * langage s'il est activé (reviewbot.llm.enabled=true).
+     */
     @Bean
-    ReviewAnalysis reviewAnalysis(Optional<LanguageModel> model,
+    ReviewAnalysis reviewAnalysis(PullRequestSource source, Optional<LanguageModel> model,
+                                  @Value("${reviewbot.static.enabled:true}") boolean staticEnabled,
+                                  @Value("${reviewbot.static.max-files:30}") int maxFiles,
+                                  @Value("${reviewbot.static.max-file-bytes:200000}") int maxFileBytes,
                                   @Value("${reviewbot.llm.chunk-chars:5000}") int chunkChars,
                                   @Value("${reviewbot.llm.max-calls:8}") int maxCalls) {
-        return model
-                .<ReviewAnalysis>map(llm -> new LlmReviewAnalysis(llm, new LlmReviewAnalysis.Settings(chunkChars, maxCalls)))
-                .orElseGet(NoAnalysis::new);
+        List<ReviewAnalysis> parts = new ArrayList<>();
+        if (staticEnabled) {
+            parts.add(new StaticAnalysis(source, List.of(new CheckstyleChecker(), new PmdChecker()),
+                    new StaticAnalysis.Settings(maxFiles, maxFileBytes)));
+        }
+        model.ifPresent(llm -> parts.add(new LlmReviewAnalysis(llm, new LlmReviewAnalysis.Settings(chunkChars, maxCalls))));
+        return new CompositeAnalysis(parts);
     }
 
     @Bean
