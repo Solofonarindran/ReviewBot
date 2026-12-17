@@ -1,47 +1,48 @@
-import { useEffect, useState } from 'react'
+import { NavLink, Route, Routes } from 'react-router-dom'
+import FindingsPage from './pages/FindingsPage'
+import RepositoriesPage from './pages/RepositoriesPage'
+import ReviewDetailPage from './pages/ReviewDetailPage'
+import ReviewsPage from './pages/ReviewsPage'
+import StatusPage from './pages/StatusPage'
 
-type Status = {
-  application: string
-  status: string
-  javaVersion: string
-  virtualThreads: boolean
-}
+const LINKS = [
+  { to: '/', label: 'Reviews', end: true },
+  { to: '/findings', label: 'Findings', end: false },
+  { to: '/repositories', label: 'Dépôts', end: false },
+  { to: '/status', label: 'État', end: false },
+]
 
 export default function App() {
-  const [status, setStatus] = useState<Status | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    fetch('/api/status')
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then(setStatus)
-      .catch((e: Error) => setError(e.message))
-  }, [])
-
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      <div className="mx-auto max-w-2xl px-6 py-16">
-        <h1 className="text-3xl font-semibold tracking-tight">ReviewBot</h1>
-        <p className="mt-2 text-slate-600">Revue de code automatique de pull requests.</p>
-
-        <section className="mt-10 rounded-lg border border-slate-200 bg-white p-5">
-          <h2 className="text-sm font-medium text-slate-500">État du serveur</h2>
-          {error && <p className="mt-3 text-red-700">Le serveur ne répond pas ({error}). Lance le back-end sur le port 8080.</p>}
-          {!error && !status && <p className="mt-3 text-slate-500">Connexion au serveur…</p>}
-          {status && (
-            <dl className="mt-3 grid grid-cols-[10rem_1fr] gap-y-2 text-sm">
-              <dt className="text-slate-500">Application</dt>
-              <dd>{status.application}</dd>
-              <dt className="text-slate-500">Statut</dt>
-              <dd className="font-medium text-emerald-700">{status.status}</dd>
-              <dt className="text-slate-500">Version de Java</dt>
-              <dd>{status.javaVersion}</dd>
-              <dt className="text-slate-500">Threads virtuelles</dt>
-              <dd>{status.virtualThreads ? 'actives' : 'inactives'}</dd>
-            </dl>
-          )}
-        </section>
+      <div className="min-h-screen">
+        <header className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3">
+            <span className="text-lg font-bold">ReviewBot</span>
+            <nav className="flex gap-4 text-sm">
+              {LINKS.map((l) => (
+                  <NavLink
+                      key={l.to}
+                      to={l.to}
+                      end={l.end}
+                      className={({ isActive }) => (isActive ? 'font-semibold text-indigo-700' : 'text-slate-600 hover:text-slate-900')}
+                  >
+                    {l.label}
+                  </NavLink>
+              ))}
+            </nav>
+            <a className="ml-auto text-xs text-slate-500 hover:underline" href="/swagger-ui.html">API (Swagger)</a>
+          </div>
+        </header>
+        <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
+          <Routes>
+            <Route path="/" element={<ReviewsPage />} />
+            <Route path="/reviews/:id" element={<ReviewDetailPage />} />
+            <Route path="/findings" element={<FindingsPage />} />
+            <Route path="/repositories" element={<RepositoriesPage />} />
+            <Route path="/status" element={<StatusPage />} />
+            <Route path="*" element={<p>Page introuvable.</p>} />
+          </Routes>
+        </main>
       </div>
-    </main>
   )
 }
