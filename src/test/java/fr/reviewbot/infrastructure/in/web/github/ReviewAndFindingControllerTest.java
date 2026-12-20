@@ -15,6 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.SQLException;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,10 +52,10 @@ class ReviewAndFindingControllerTest {
     }
 
     @Test
-    void listReturnsAPageOfSummaries() {
+    void listReturnsAPageOfSummaries() throws SQLException {
         var review = savedReview();
 
-        var page = reviewController.list(review.repositoryId(), 0, 20);
+        var page = reviewController.list(review.repositoryId(), null, null, 0, "", 0, 20);
 
         assertEquals(1, page.total());
         assertEquals(review.id(), page.items().getFirst().id());
@@ -77,10 +78,10 @@ class ReviewAndFindingControllerTest {
         savedFinding(review.id(), ModalEnum.Severity.BLOCKING, ModalEnum.Category.SECURITY, true, "sec");
         savedFinding(review.id(), ModalEnum.Severity.MINOR, ModalEnum.Category.STYLE, false, "style");
 
-        var all = reviewController.findings(review.id(), null, null, false, false);
-        var blocking = reviewController.findings(review.id(), null, List.of(ModalEnum.Severity.BLOCKING), false, false);
-        var style = reviewController.findings(review.id(), List.of(ModalEnum.Category.STYLE), null, false, false);
-        var inDiff = reviewController.findings(review.id(), null, null, true, false);
+        var all = reviewController.findings(review.id(), null, null, null, null, false,false);
+        var blocking = reviewController.findings(review.id(), null, List.of(ModalEnum.Severity.BLOCKING),null, null, false, false);
+        var style = reviewController.findings(review.id(), List.of(ModalEnum.Category.STYLE), null, null, null,false, false);
+        var inDiff = reviewController.findings(review.id(), null, null, null, null, true, false);
 
         assertEquals(2, all.size());
         assertEquals("BLOCKING", blocking.getFirst().severity().name());
@@ -91,7 +92,7 @@ class ReviewAndFindingControllerTest {
     @Test
     void findingsOfUnknownReviewAreNotFound() {
         assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
-                () -> reviewController.findings(999_999L, null, null, false, false)).getStatusCode());
+                () -> reviewController.findings(999_999L, null, null, null, null, false, false)).getStatusCode());
     }
 
     @Test
