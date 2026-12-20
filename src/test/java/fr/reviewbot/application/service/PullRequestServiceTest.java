@@ -152,7 +152,7 @@ class PullRequestServiceTest {
     void constructorsRejectNull() {
         assertThrows(NullPointerException.class, () -> new PullRequestService(null, null, null, null, null));
         assertThrows(NullPointerException.class, () -> new RepositoryService(null, null, null));
-        assertThrows(NullPointerException.class, () -> new ReviewQueryService(null, null, null));
+        assertThrows(NullPointerException.class, () -> new ReviewQueryService(null, null, null,null,null));
         assertThrows(NullPointerException.class, () -> new FlagService(null, null));
     }
 }
