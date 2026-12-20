@@ -1,9 +1,9 @@
 package fr.reviewbot.application.port.in;
 
 
-import fr.reviewbot.domain.model.Finding;
-import fr.reviewbot.domain.model.FindingFilter;
+import fr.reviewbot.domain.model.*;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,4 +24,22 @@ public interface QueryReviews {
 
     /** Problèmes d'une revue selon des critères, vide si la revue n'existe pas. */
     Optional<List<Finding>> findings(FindingFilter filter);
+
+    /**
+     * Page de revues selon des critères, de la plus récente à la plus ancienne.
+     *
+     * @param page numéro de la page, à partir de 0
+     * @param size nombre de revues par page
+     * @throws SQLException si la base est inaccessible
+     */
+    ReviewPage list(ReviewFilter filter, int page, int size) throws SQLException;
+
+    /** Problèmes d'une revue avec leur signalement, vide si la revue n'existe pas. */
+    Optional<List<FindingView>> findingViews(FindingFilter filter) throws SQLException;
+
+    /** Page de problèmes, toutes revues confondues si {@code filter.reviewId()} vaut {@link Unset#ID}. */
+    FindingPage findingPage(FindingFilter filter, int page, int size) throws SQLException;
+
+    /** Part de faux positifs signalés pour chaque source. */
+    List<SourceStat> falsePositiveStats() throws SQLException;
 }
