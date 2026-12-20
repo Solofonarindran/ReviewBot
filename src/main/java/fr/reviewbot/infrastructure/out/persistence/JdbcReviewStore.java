@@ -1,23 +1,28 @@
 package fr.reviewbot.infrastructure.out.persistence;
 
+import fr.reviewbot.application.port.out.ReviewSearch;
 import fr.reviewbot.application.port.out.ReviewStore;
 import fr.reviewbot.domain.model.ModalEnum;
 import fr.reviewbot.domain.model.Review;
+import fr.reviewbot.domain.model.ReviewFilter;
 import fr.reviewbot.domain.model.Unset;
 import org.springframework.stereotype.Component;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 
 @Component
-public class JdbcReviewStore implements ReviewStore {
+public class JdbcReviewStore implements ReviewStore, ReviewSearch {
     private static final String COLUMNS = "id, repository_id, pr_number, pr_title, pr_author, source_branch, "
             + "target_branch, head_commit_sha, status, verdict, blocking_count, major_count, minor_count, "
             + "coverage_changed_lines, error_message, config_snapshot, global_comment_ref, "
             + "queued_at, started_at, finished_at";
+    private static final String QUALIFIED_COLUMNS = "r." + COLUMNS.replace(", ", ", r.");
+    private static final String FROM_REVIEWS = " FROM review r JOIN repository p ON p.id = r.repository_id";
     private static final String ORDER_NEWEST_FIRST = " ORDER BY queued_at DESC, id DESC";
     private final JdbcExecutor jdbc;
     private final Clock clock;
@@ -142,6 +147,41 @@ public class JdbcReviewStore implements ReviewStore {
         }
     }
 
+    @Override
+    public List<Review> search(ReviewFilter filter, int limit, int offset) throws SQLException {
+        return jdbc.query("SELECT " + QUALIFIED_COLUMNS + FROM_REVIEWS + where(filter).sql()
+                        + " ORDER BY r.queued_at DESC, r.id DESC LIMIT ? OFFSET ?",
+                where(filter).binder(limit, offset), JdbcReviewStore::map);
+    }
+
+    @Override
+    public long count(ReviewFilter filter) throws SQLException {
+        return jdbc.queryOne("SELECT COUNT(*)" + FROM_REVIEWS + where(filter).sql(),
+                where(filter).binder(), rs -> rs.getLong(1)).orElse(0L);
+    }
+
+    private SqlFilter where(ReviewFilter filter) {
+        var where = new SqlFilter();
+        if (Unset.isSaved(filter.repositoryId())) {
+            where.and("r.repository_id = ?", filter.repositoryId());
+        }
+        where.in("p.platform", filter.platforms().stream().map(Enum::name).toList());
+        where.in("r.verdict", filter.verdicts().stream().map(Enum::name).toList());
+        where.in("r.status", filter.statuses().stream().map(Enum::name).toList());
+        if (filter.days() > 0) {
+            where.and("r.queued_at >= ?", Sql.toTimestamp(clock.instant().minus(filter.days(), ChronoUnit.DAYS)));
+        }
+        if (!filter.text().isEmpty()) {
+            where.and("LOWER(r.pr_title) LIKE ? ESCAPE '\\'", "%" + escapeLike(filter.text().toLowerCase()) + "%");
+        }
+        return where;
+    }
+
+    /** Neutralise % et _ pour que le texte cherché soit pris à la lettre. */
+    private static String escapeLike(String text) {
+        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
     private static Review map(ResultSet rs) throws SQLException {
         return new Review(
                 rs.getLong("id"),
@@ -167,5 +207,3 @@ public class JdbcReviewStore implements ReviewStore {
     }
 
 }
-
-
