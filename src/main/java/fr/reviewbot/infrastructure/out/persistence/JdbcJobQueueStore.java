@@ -153,7 +153,7 @@ public class JdbcJobQueueStore implements JobQueueStore {
     }
 
     @Override
-    public long countByState(ModalEnum.JobState state) throws Exception {
+    public long countByState(ModalEnum.JobState state) throws SQLException {
         return jdbc.queryOne("SELECT COUNT(*) FROM job_queue WHERE state = ?",
                 ps -> ps.setString(1, state.name()), rs -> rs.getLong(1)).orElse(0L);
     }
