@@ -45,5 +45,5 @@ public interface JobQueueStore {
 
     List<JobQueueEntry> findByReviewId(long reviewId) throws SQLException;
 
-    long countByState(ModalEnum.JobState state) throws Exception;
+    long countByState(ModalEnum.JobState state) throws SQLException;
 }
