@@ -12,6 +12,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -54,6 +55,14 @@ public final class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ProblemDetail wrongType(MethodArgumentTypeMismatchException e) {
         return invalid("Valeur invalide pour le paramètre '" + e.getName() + "'", Map.of());
+    }
+
+    @ExceptionHandler(SQLException.class)
+    public ProblemDetail database(SQLException e) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "La base de données ne répond pas, réessayez plus tard");
+        problem.setTitle("Base de données indisponible");
+        return problem;
     }
 
     private static ProblemDetail invalid(String detail, Map<String, String> errors) {
