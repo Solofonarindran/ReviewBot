@@ -1,10 +1,8 @@
 package fr.reviewbot.infrastructure.out.persistence;
 
+import fr.reviewbot.application.port.out.FindingSearch;
 import fr.reviewbot.application.port.out.FindingStore;
-import fr.reviewbot.domain.model.Finding;
-import fr.reviewbot.domain.model.FindingFilter;
-import fr.reviewbot.domain.model.ModalEnum;
-import fr.reviewbot.domain.model.Unset;
+import fr.reviewbot.domain.model.*;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,14 +13,19 @@ import java.util.*;
 
 /** Adaptateur JDBC du port FindingStore (table finding). */
 @Component
-public class JdbcFindingStore implements FindingStore {
+public class JdbcFindingStore implements FindingStore, FindingSearch {
 
     private static final String COLUMNS = "id, review_id, analysis_run_id, merged_into_id, source, rule_id, "
             + "category, severity, file_path, line_start, line_end, title, message, suggestion, in_diff, "
             + "fingerprint, created_at";
 
-    private static final String MOST_SEVERE_FIRST = " ORDER BY CASE severity WHEN 'BLOCKING' THEN 0 "
-            + "WHEN 'MAJOR' THEN 1 WHEN 'MINOR' THEN 2 ELSE 3 END, file_path, line_start, id";
+    private static final String QUALIFIED_COLUMNS = "f." + COLUMNS.replace(", ", ", f.");
+
+    private static final String FROM_FINDINGS = " FROM finding f JOIN review r ON r.id = f.review_id "
+            + "LEFT JOIN finding_flag fl ON fl.finding_id = f.id";
+
+    private static final String MOST_SEVERE_FIRST = " ORDER BY CASE f.severity WHEN 'BLOCKING' THEN 0 "
+            + "WHEN 'MAJOR' THEN 1 WHEN 'MINOR' THEN 2 ELSE 3 END, f.file_path, f.line_start, f.id";
 
     private final JdbcExecutor jdbc;
     private final Clock clock;
@@ -111,28 +114,55 @@ public class JdbcFindingStore implements FindingStore {
 
     @Override
     public List<Finding> search(FindingFilter filter) throws SQLException {
-        List<ModalEnum.Category> categories = List.copyOf(filter.categories());
-        List<ModalEnum.Severity> severities = List.copyOf(filter.severities());
-        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM finding WHERE review_id = ?");
-        appendIn(sql, "category", categories.size());
-        appendIn(sql, "severity", severities.size());
+        return searchViews(filter, Integer.MAX_VALUE, 0).stream().map(FindingView::finding).toList();
+    }
+
+    @Override
+    public List<FindingView> searchViews(FindingFilter filter, int limit, int offset) throws SQLException {
+        return jdbc.query("SELECT " + QUALIFIED_COLUMNS + ", fl.id AS flag_id, fl.flagged_by, fl.reason, "
+                        + "fl.flagged_at" + FROM_FINDINGS + where(filter).sql() + MOST_SEVERE_FIRST
+                        + " LIMIT ? OFFSET ?",
+                where(filter).binder(limit, offset), JdbcFindingStore::mapView);
+    }
+
+    @Override
+    public long count(FindingFilter filter) throws SQLException {
+        return jdbc.queryOne("SELECT COUNT(*)" + FROM_FINDINGS + where(filter).sql(),
+                where(filter).binder(), rs -> rs.getLong(1)).orElse(0L);
+    }
+
+    @Override
+    public List<SourceStat> countBySource() throws SQLException {
+        return jdbc.query("SELECT f.source, COUNT(*) AS total, COUNT(fl.id) AS flagged "
+                        + "FROM finding f LEFT JOIN finding_flag fl ON fl.finding_id = f.id "
+                        + "WHERE f.merged_into_id IS NULL GROUP BY f.source ORDER BY f.source",
+                ps -> { },
+                rs -> new SourceStat(rs.getString("source"), rs.getLong("total"), rs.getLong("flagged")));
+    }
+
+    private static SqlFilter where(FindingFilter filter) {
+        var where = new SqlFilter();
+        if (Unset.isSaved(filter.reviewId())) {
+            where.and("f.review_id = ?", filter.reviewId());
+        }
+        if (Unset.isSaved(filter.repositoryId())) {
+            where.and("r.repository_id = ?", filter.repositoryId());
+        }
+        where.in("f.category", filter.categories().stream().map(Enum::name).toList());
+        where.in("f.severity", filter.severities().stream().map(Enum::name).toList());
+        where.in("f.source", filter.sources());
+        switch (filter.flagging()) {
+            case FLAGGED -> where.and("fl.id IS NOT NULL");
+            case UNFLAGGED -> where.and("fl.id IS NULL");
+            case ANY -> { }
+        }
         if (filter.inDiffOnly()) {
-            sql.append(" AND in_diff = TRUE");
+            where.and("f.in_diff = TRUE");
         }
         if (!filter.includeMerged()) {
-            sql.append(" AND merged_into_id IS NULL");
+            where.and("f.merged_into_id IS NULL");
         }
-        sql.append(MOST_SEVERE_FIRST);
-        return jdbc.query(sql.toString(), ps -> {
-            int index = 1;
-            ps.setLong(index++, filter.reviewId());
-            for (var category : categories) {
-                ps.setString(index++, category.name());
-            }
-            for (var severity : severities) {
-                ps.setString(index++, severity.name());
-            }
-        }, JdbcFindingStore::map);
+        return where;
     }
 
     @Override
@@ -160,15 +190,6 @@ public class JdbcFindingStore implements FindingStore {
         return counts;
     }
 
-    private static void appendIn(StringBuilder sql, String column, int count) {
-        if (count == 0) {
-            return;
-        }
-        sql.append(" AND ").append(column).append(" IN (");
-        sql.append("?,".repeat(count), 0, count * 2 - 1);
-        sql.append(')');
-    }
-
     private static Finding map(ResultSet rs) throws SQLException {
         return new Finding(
                 rs.getLong("id"),
@@ -189,5 +210,16 @@ public class JdbcFindingStore implements FindingStore {
                 rs.getString("fingerprint"),
                 Sql.getInstant(rs, "created_at"));
     }
+
+    private static FindingView mapView(ResultSet rs) throws SQLException {
+        Finding finding = map(rs);
+        rs.getLong("flag_id");
+        if (rs.wasNull()) {
+            return FindingView.unflagged(finding);
+        }
+        return new FindingView(finding, true, rs.getString("flagged_by"), rs.getString("reason"),
+                Sql.getInstant(rs, "flagged_at"));
+    }
 }
+
 
