@@ -10,9 +10,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.support.TransactionOperations;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Optional;
+
+
 
 /**
  * Câble les cas d'usage : la couche application ne connaît pas Spring,
@@ -31,6 +31,7 @@ class UseCaseConfig {
                               ReviewSearch reviewSearch, FindingSearch findingSearch) {
         return new ReviewQueryService(reviews, runs, findings, reviewSearch, findingSearch);
     }
+
     @Bean
     ConnectionProbe connectionProbe(@Value("${reviewbot.github.api-url:https://api.github.com}") String githubUrl) {
         return new GitHubConnectionProbe(githubUrl);
@@ -44,24 +45,11 @@ class UseCaseConfig {
     /** L'état du système ; le modèle de langage n'existe que si reviewbot.llm.enabled=true. */
     @Bean
     QuerySystem querySystem(JobQueueStore queue, ReviewSearch reviews, RepositoryStore repositories,
-                            Optional<LanguageModel> model,
+                            Optional<LanguageModel> model, SandboxPort sandbox,
                             @Value("${reviewbot.worker.concurrency:2}") int concurrency) {
         return new SystemStatusService(queue, reviews, repositories,
-                new SystemStatusService.Environment(concurrency, model.isPresent(), bubblewrapInstalled()));
-    }
-
-    /** Vrai si l'exécutable {@code bwrap} se trouve dans un dossier du PATH. */
-    private static boolean bubblewrapInstalled() {
-        String path = System.getenv("PATH");
-        if (path == null) {
-            return false;
-        }
-        for (String directory : path.split(java.io.File.pathSeparator)) {
-            if (!directory.isEmpty() && Files.isExecutable(Path.of(directory, "bwrap"))) {
-                return true;
-            }
-        }
-        return false;
+                new SystemStatusService.Environment(concurrency, model.isPresent(), sandbox.available(),
+                        sandbox.state()));
     }
 
     @Bean
@@ -75,3 +63,5 @@ class UseCaseConfig {
         return new PullRequestService(repositories, reviews, queue, cipher, new SpringTransaction(transactions));
     }
 }
+
+
