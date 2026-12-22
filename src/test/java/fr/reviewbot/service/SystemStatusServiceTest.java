@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+
 class SystemStatusServiceTest {
 
     private final JobQueueStore queue = mock(JobQueueStore.class);
@@ -93,6 +94,17 @@ class SystemStatusServiceTest {
         assertThat(status.queue().queued()).isZero();
         assertThat(status.queue().maxConcurrency()).isEqualTo(2);
         assertThat(status.recentFailures()).isEmpty();
+    }
+
+    @Test
+    void sandboxStateFromTheEnvironmentIsShownAsIs() {
+        var service = new SystemStatusService(queue, reviews, repositories,
+                new SystemStatusService.Environment(1, false, false, "bubblewrap ne démarre pas : refusé"));
+
+        var status = service.status();
+
+        assertThat(status.sandbox().available()).isFalse();
+        assertThat(status.sandbox().state()).isEqualTo("bubblewrap ne démarre pas : refusé");
     }
 }
 
