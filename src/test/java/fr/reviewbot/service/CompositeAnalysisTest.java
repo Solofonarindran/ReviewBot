@@ -14,6 +14,7 @@ import fr.reviewbot.domain.model.Review;
 import fr.reviewbot.domain.model.ReviewConfig;
 import fr.reviewbot.domain.model.Unset;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -30,7 +31,7 @@ class CompositeAnalysisTest {
     }
 
     @Test
-    void joinsTheResultsInOrderWithoutDuplicates() throws IOException, InterruptedException {
+    void joinsTheResultsInOrderWithoutDuplicates() throws IOException, InterruptedException, SQLException {
         ReviewAnalysis first = c -> List.of(finding("a"), finding("b"));
         ReviewAnalysis second = c -> List.of(finding("b"), finding("c"));
 
@@ -40,7 +41,7 @@ class CompositeAnalysisTest {
     }
 
     @Test
-    void noPartMeansNoFinding() throws IOException, InterruptedException {
+    void noPartMeansNoFinding() throws IOException, InterruptedException, SQLException {
         assertEquals(List.of(), new CompositeAnalysis(List.of()).analyze(context()));
     }
 
