@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.support.TransactionOperations;
 
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -47,12 +48,24 @@ class ProcessingConfig {
                                   @Value("${reviewbot.static.enabled:true}") boolean staticEnabled,
                                   @Value("${reviewbot.static.max-files:30}") int maxFiles,
                                   @Value("${reviewbot.static.max-file-bytes:200000}") int maxFileBytes,
+                                  @Value("${reviewbot.test.enabled:true}") boolean testsEnabled,
+                                  @Value("${reviewbot.test.maven:mvn}") String maven,
+                                  @Value("${reviewbot.test.maven-home:}") String mavenHome,
+                                  @Value("${reviewbot.test.java-home:}") String javaHome,
+                                  @Value("${reviewbot.test.local-repository:${user.home}/.m2/repository}") String localRepository,
+                                  @Value("${reviewbot.test.jacoco-version:0.8.14}") String jacocoVersion,
+                                  @Value("${reviewbot.test.timeout-seconds:600}") long testTimeoutSeconds,
+                                  RepositoryCloner cloner, SandboxPort sandbox, AnalysisRunStore runs, Clock clock,
                                   @Value("${reviewbot.llm.chunk-chars:5000}") int chunkChars,
                                   @Value("${reviewbot.llm.max-calls:8}") int maxCalls) {
         List<ReviewAnalysis> parts = new ArrayList<>();
         if (staticEnabled) {
             parts.add(new StaticAnalysis(source, List.of(new CheckstyleChecker(), new PmdChecker()),
                     new StaticAnalysis.Settings(maxFiles, maxFileBytes)));
+        }
+        if (testsEnabled) {
+            parts.add(new TestAnalysis(cloner, sandbox, runs, clock, new TestAnalysis.Settings(maven, mavenHome,
+                    javaHome, Path.of(localRepository), jacocoVersion, Duration.ofSeconds(testTimeoutSeconds))));
         }
         model.ifPresent(llm -> parts.add(new LlmReviewAnalysis(llm, new LlmReviewAnalysis.Settings(chunkChars, maxCalls))));
         return new CompositeAnalysis(parts);
