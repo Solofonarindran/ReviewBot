@@ -4,6 +4,7 @@ import fr.reviewbot.application.port.out.ReviewAnalysis;
 import fr.reviewbot.application.port.out.ReviewContext;
 import fr.reviewbot.domain.model.Finding;
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -25,10 +26,10 @@ public final class CompositeAnalysis implements ReviewAnalysis {
     }
 
     @Override
-    public List<Finding> analyze(ReviewContext context) throws IOException, InterruptedException {
+    public List<Finding> analyze(ReviewContext context) throws IOException, InterruptedException, SQLException {
         List<Finding> all = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (ReviewAnalysis part : parts) {
+        for (var part : parts) {
             for (Finding finding : part.analyze(context)) {
                 if (seen.add(finding.fingerprint())) {
                     all.add(finding);
