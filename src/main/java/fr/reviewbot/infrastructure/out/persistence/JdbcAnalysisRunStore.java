@@ -13,7 +13,7 @@ import java.util.Optional;
 
 /** Adaptateur JDBC du port AnalysisRunStore (table analysis_run). */
 @Component
-public class JdbcAnalysisRunStore implements AnalysisRunStore {
+public class    JdbcAnalysisRunStore implements AnalysisRunStore {
 
     private static final String COLUMNS = "id, review_id, tool, status, findings_count, duration_ms, "
             + "error_message, started_at, finished_at";
@@ -25,7 +25,7 @@ public class JdbcAnalysisRunStore implements AnalysisRunStore {
     }
 
     @Override
-    public AnalysisRun save(AnalysisRun run) throws Exception {
+    public AnalysisRun save(AnalysisRun run) throws SQLException {
         if (!Unset.isSaved(run.id())) {
             long id = jdbc.insert(
                     "INSERT INTO analysis_run (review_id, tool, status, findings_count, duration_ms, "
@@ -62,7 +62,7 @@ public class JdbcAnalysisRunStore implements AnalysisRunStore {
     }
 
     @Override
-    public Optional<AnalysisRun> findById(long id) throws Exception {
+    public Optional<AnalysisRun> findById(long id) throws SQLException {
         return jdbc.queryOne("SELECT " + COLUMNS + " FROM analysis_run WHERE id = ?",
                 ps -> ps.setLong(1, id), JdbcAnalysisRunStore::map);
     }
