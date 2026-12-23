@@ -3,6 +3,7 @@ package fr.reviewbot.application.port.out;
 import fr.reviewbot.domain.model.Finding;
 
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.List;
 
 /**
@@ -17,5 +18,5 @@ public interface ReviewAnalysis {
      * @throws IOException          si un outil externe (processus, modèle, fichiers) échoue
      * @throws InterruptedException si le thread est interrompu pendant l'analyse
      */
-    List<Finding> analyze(ReviewContext context) throws IOException, InterruptedException;
+    List<Finding> analyze(ReviewContext context) throws IOException, InterruptedException, SQLException;
 }
