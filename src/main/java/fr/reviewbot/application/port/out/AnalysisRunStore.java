@@ -10,9 +10,9 @@ import java.util.Optional;
 public interface AnalysisRunStore {
 
     /** Insère l'exécution si elle n'est pas encore enregistrée (id = 0), sinon la met à jour. */
-    AnalysisRun save(AnalysisRun run) throws Exception;
+    AnalysisRun save(AnalysisRun run) throws SQLException;
 
-    Optional<AnalysisRun> findById(long id) throws Exception;
+    Optional<AnalysisRun> findById(long id) throws SQLException;
 
     /** Exécutions d'une revue, dans l'ordre de création. */
     List<AnalysisRun> findByReviewId(long reviewId) throws SQLException;
