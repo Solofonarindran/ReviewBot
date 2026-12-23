@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.support.TransactionOperations;
 
 
+
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -55,17 +56,26 @@ class ProcessingConfig {
                                   @Value("${reviewbot.test.local-repository:${user.home}/.m2/repository}") String localRepository,
                                   @Value("${reviewbot.test.jacoco-version:0.8.14}") String jacocoVersion,
                                   @Value("${reviewbot.test.timeout-seconds:600}") long testTimeoutSeconds,
+                                  @Value("${reviewbot.bytecode.enabled:true}") boolean bytecodeEnabled,
+                                  @Value("${reviewbot.spotbugs.version:4.9.8.1}") String spotbugsVersion,
+                                  @Value("${reviewbot.errorprone.jar:}") String errorProneJar,
+                                  @Value("${reviewbot.bytecode.timeout-seconds:600}") long bytecodeTimeoutSeconds,
                                   RepositoryCloner cloner, SandboxPort sandbox, AnalysisRunStore runs, Clock clock,
                                   @Value("${reviewbot.llm.chunk-chars:5000}") int chunkChars,
                                   @Value("${reviewbot.llm.max-calls:8}") int maxCalls) {
         List<ReviewAnalysis> parts = new ArrayList<>();
         if (staticEnabled) {
-            parts.add(new StaticAnalysis(source, List.of(new CheckstyleChecker(), new PmdChecker()),
+            parts.add(new StaticAnalysis(source, List.of(new CheckstyleChecker(), CheckstyleChecker.javadoc(), new PmdChecker()),
                     new StaticAnalysis.Settings(maxFiles, maxFileBytes)));
         }
         if (testsEnabled) {
             parts.add(new TestAnalysis(cloner, sandbox, runs, clock, new TestAnalysis.Settings(maven, mavenHome,
                     javaHome, Path.of(localRepository), jacocoVersion, Duration.ofSeconds(testTimeoutSeconds))));
+        }
+        if (bytecodeEnabled) {
+            parts.add(new BytecodeAnalysis(cloner, sandbox, runs, clock, new BytecodeAnalysis.Settings(maven,
+                    mavenHome, javaHome, Path.of(localRepository), spotbugsVersion, errorProneJar,
+                    Duration.ofSeconds(bytecodeTimeoutSeconds))));
         }
         model.ifPresent(llm -> parts.add(new LlmReviewAnalysis(llm, new LlmReviewAnalysis.Settings(chunkChars, maxCalls))));
         return new CompositeAnalysis(parts);
