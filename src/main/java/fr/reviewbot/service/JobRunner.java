@@ -19,7 +19,7 @@ import java.util.Objects;
  * <p>Une exception pendant le traitement ne remonte jamais : elle est notée sur la tâche, qui est remise en file
  * ou, si le nombre maximal de tentatives est atteint, marquée définitivement en échec.
  */
-public final class JobRunner implements ProcessJobs {
+public final class  JobRunner implements ProcessJobs {
 
     /** Chemin du fichier de configuration à la racine du dépôt. */
     static final String CONFIG_PATH = ".reviewbot.yml";
@@ -142,7 +142,7 @@ public final class JobRunner implements ProcessJobs {
         return new RepositoryAccess(repository.platform(), repository.fullName(), token(repository));
     }
 
-    private Analyzed analyze(Review review, Repository repository, RepositoryAccess access) throws IOException, InterruptedException {
+    private Analyzed analyze(Review review, Repository repository, RepositoryAccess access) throws IOException, InterruptedException, SQLException {
         var config = readConfig(access, review.headCommitSha());
         var diff = readDiff(access, review, config);
         var found = analysis.analyze(new ReviewContext(review, repository, config, diff));
@@ -199,8 +199,4 @@ public final class JobRunner implements ProcessJobs {
         });
     }
 
-    private static String describe(RuntimeException error) {
-        String text = error.getMessage();
-        return text == null || text.isBlank() ? error.getClass().getSimpleName() : text;
-    }
 }
