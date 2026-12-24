@@ -124,18 +124,18 @@ class TestAnalysisTest {
         assertThat(found).hasSize(3);
         var test = found.stream().filter(f -> f.source().equals("JUNIT")).toList();
         assertThat(test).hasSize(2);
-        assertThat(test.get(0).category()).isEqualTo(ModalEnum.Category.BUG);
-        assertThat(test.get(0).severity()).isEqualTo(ModalEnum.Severity.BLOCKING);
-        assertThat(test.get(0).filePath()).isEqualTo("src/test/java/a/b/CTest.java");
-        assertThat(test.get(0).lineStart()).isEqualTo(12);
-        assertThat(test.get(0).inDiff()).isTrue();
+        assertThat(test.getFirst().category()).isEqualTo(ModalEnum.Category.BUG);
+        assertThat(test.getFirst().severity()).isEqualTo(ModalEnum.Severity.BLOCKING);
+        assertThat(test.getFirst().filePath()).isEqualTo("src/test/java/a/b/CTest.java");
+        assertThat(test.getFirst().lineStart()).isEqualTo(12);
+        assertThat(test.getFirst().inDiff()).isTrue();
         assertThat(test.get(1).inDiff()).isFalse();
         var coverage = found.stream().filter(f -> f.source().equals("JACOCO")).findFirst().orElseThrow();
         assertThat(coverage.category()).isEqualTo(ModalEnum.Category.COVERAGE);
         assertThat(coverage.filePath()).isEqualTo("src/main/java/a/b/C.java");
         assertThat(coverage.lineStart()).isEqualTo(4);
         assertThat(coverage.inDiff()).isTrue();
-        assertThat(found).extracting(f -> f.fingerprint()).doesNotHaveDuplicates();
+        assertThat(found).extracting(Finding::fingerprint).doesNotHaveDuplicates();
     }
 
     @Test
@@ -158,15 +158,15 @@ class TestAnalysisTest {
         analysis.analyze(context(ReviewConfig.defaults(), DIFF));
 
         assertThat(roots).hasSize(1);
-        assertThat(Files.exists(roots.get(0))).isFalse();
+        assertThat(Files.exists(roots.getFirst())).isFalse();
     }
 
     @Test
     void mavenRunsInTheSandboxOnTheCloneWithAWritableDirectoryAndTheLocalRepository() throws Exception {
         analysis.analyze(context(ReviewConfig.defaults(), DIFF));
 
-        var command = commands.get(0);
-        assertThat(command.directory()).isEqualTo(roots.get(0));
+        var command = commands.getFirst();
+        assertThat(command.directory()).isEqualTo(roots.getFirst());
         assertThat(command.writable()).isTrue();
         assertThat(command.timeout()).isEqualTo(Duration.ofMinutes(5));
         assertThat(command.arguments()).startsWith("mvn", "-o").contains("-Dmaven.repo.local=/tmp/m2", "test",
@@ -180,7 +180,7 @@ class TestAnalysisTest {
 
         custom.analyze(context(ReviewConfig.defaults(), DIFF));
 
-        var command = commands.get(0);
+        var command = commands.getFirst();
         assertThat(command.arguments()).startsWith("env", "JAVA_HOME=/tmp/jdk", "/tmp/maven/bin/mvn");
         assertThat(command.mounts()).extracting(SandboxPort.Mount::target)
                 .containsExactly("/tmp/jdk", "/tmp/maven", "/tmp/m2");
@@ -220,8 +220,8 @@ class TestAnalysisTest {
 
         assertThat(found).isEmpty();
         assertThat(saved).extracting(AnalysisRun::status).containsOnly(ModalEnum.RunStatus.FAILED);
-        assertThat(saved.get(0).errorMessage()).contains("code 1").contains("COMPILATION ERROR");
-        assertThat(saved.get(0).errorMessage().length()).isLessThan(1700);
+        assertThat(saved.getFirst().errorMessage()).contains("code 1").contains("COMPILATION ERROR");
+        assertThat(saved.getFirst().errorMessage().length()).isLessThan(1700);
     }
 
     @Test
@@ -243,7 +243,7 @@ class TestAnalysisTest {
 
         assertThat(found).isEmpty();
         assertThat(saved).extracting(AnalysisRun::status).containsOnly(ModalEnum.RunStatus.FAILED);
-        assertThat(saved.get(0).errorMessage()).isEqualTo("git fetch a échoué");
+        assertThat(saved.getFirst().errorMessage()).isEqualTo("git fetch a échoué");
     }
 
     @Test
@@ -253,7 +253,7 @@ class TestAnalysisTest {
         var found = analysis.analyze(context(onlyTests, DIFF));
 
         assertThat(saved).extracting(AnalysisRun::tool).containsExactly(ModalEnum.Tool.JUNIT);
-        assertThat(found).extracting(f -> f.source()).containsOnly("JUNIT");
+        assertThat(found).extracting(Finding::source).containsOnly("JUNIT");
     }
 
     @Test
