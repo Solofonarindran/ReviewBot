@@ -4,14 +4,11 @@ import fr.reviewbot.application.port.in.ProcessJobs;
 import fr.reviewbot.application.port.out.PullRequestSource;
 import fr.reviewbot.application.port.out.ReviewAnalysis;
 import fr.reviewbot.application.port.out.ReviewConfigParser;
-import fr.reviewbot.service.JobRunner;
-import fr.reviewbot.service.CompositeAnalysis;
-import fr.reviewbot.service.StaticAnalysis;
+import fr.reviewbot.service.*;
 import fr.reviewbot.infrastructure.out.PlatformRouter;
 import fr.reviewbot.infrastructure.out.SnakeYamlReviewConfigParser;
 import java.time.Duration;
 
-import fr.reviewbot.service.TestAnalysis;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,9 +38,10 @@ class ProcessingWiringTest {
         var analysis = context.getBean(ReviewAnalysis.class);
         assertInstanceOf(CompositeAnalysis.class, analysis);
         var parts = ((CompositeAnalysis) analysis).parts();
-        assertEquals(2, parts.size());
+        assertEquals(3, parts.size());
         assertInstanceOf(StaticAnalysis.class, parts.getFirst());
         assertInstanceOf(TestAnalysis.class, parts.get(1));
+        assertInstanceOf(BytecodeAnalysis.class, parts.get(2));
     }
 
     @Test
