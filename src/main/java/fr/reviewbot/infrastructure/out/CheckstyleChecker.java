@@ -27,10 +27,29 @@ import java.util.Properties;
 public final class CheckstyleChecker implements CodeChecker {
 
     static final String CONFIGURATION = "/reviewbot-checkstyle.xml";
+    static final String JAVADOC_CONFIGURATION = "/reviewbot-javadoc.xml";
+
+    private final ModalEnum.Tool tool;
+    private final String configuration;
+
+    /** Les règles de style et de code, présentées comme l'outil CHECKSTYLE. */
+    public CheckstyleChecker() {
+        this(ModalEnum.Tool.CHECKSTYLE, CONFIGURATION);
+    }
+
+    private CheckstyleChecker(ModalEnum.Tool tool, String configuration) {
+        this.tool = tool;
+        this.configuration = configuration;
+    }
+
+    /** Les règles de documentation (javadoc), présentées comme l'outil JAVADOC. */
+    public static CheckstyleChecker javadoc() {
+        return new CheckstyleChecker(ModalEnum.Tool.JAVADOC, JAVADOC_CONFIGURATION);
+    }
 
     @Override
     public ModalEnum.Tool tool() {
-        return ModalEnum.Tool.CHECKSTYLE;
+        return tool;
     }
 
     /**
@@ -38,12 +57,12 @@ public final class CheckstyleChecker implements CodeChecker {
      */
     @Override
     public List<Violation> check(Path root, List<String> paths) throws IOException {
-        Configuration configuration = loadConfiguration();
+        Configuration loaded = loadConfiguration(configuration);
         var collector = new Collector(root);
         var checker = new Checker();
         try {
             checker.setModuleClassLoader(Checker.class.getClassLoader());
-            checker.configure(configuration);
+            checker.configure(loaded);
             checker.addListener(collector);
             checker.process(paths.stream().map(p -> root.resolve(p).toFile()).toList());
         } catch (CheckstyleException e) {
@@ -54,10 +73,10 @@ public final class CheckstyleChecker implements CodeChecker {
         return collector.violations;
     }
 
-    private static Configuration loadConfiguration() throws IOException {
-        try (InputStream in = CheckstyleChecker.class.getResourceAsStream(CONFIGURATION)) {
+    private static Configuration loadConfiguration(String resource) throws IOException {
+        try (InputStream in = CheckstyleChecker.class.getResourceAsStream(resource)) {
             if (in == null) {
-                throw new IOException("Configuration Checkstyle introuvable : " + CONFIGURATION);
+                throw new IOException("Configuration Checkstyle introuvable : " + resource);
             }
             return ConfigurationLoader.loadConfiguration(new InputSource(in),
                     new PropertiesExpander(new Properties()), ConfigurationLoader.IgnoredModulesOptions.EXECUTE);
