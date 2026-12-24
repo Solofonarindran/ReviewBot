@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -127,7 +128,7 @@ public final class BuildReports {
             return Optional.empty();
         }
         Map<String, FileCoverage> files = new HashMap<>();
-        for (var report : reports) {
+        for (Path report : reports) {
             try (InputStream in = Files.newInputStream(report)) {
                 parseCoverage(in).forEach(f -> files.merge(f.sourcePath(), f, BuildReports::merge));
             } catch (XMLStreamException e) {
@@ -137,15 +138,132 @@ public final class BuildReports {
         return Optional.of(new CoverageReport(files));
     }
 
+    /**
+     * Un défaut trouvé par SpotBugs.
+     *
+     * @param sourcePath chemin relatif au package, par exemple {@code fr/reviewbot/A.java}
+     * @param priority   1 (haute), 2 (moyenne) ou 3 (basse)
+     */
+    public record Bug(String type, int priority, String category, String sourcePath, int line, String message) {
+
+        public Bug {
+            Objects.requireNonNull(type, "type");
+            Objects.requireNonNull(category, "category");
+            Objects.requireNonNull(sourcePath, "sourcePath");
+            Objects.requireNonNull(message, "message");
+        }
+
+        /** Vrai si ce défaut est dans le fichier du dépôt donné (le chemin du rapport en est la fin). */
+        public boolean isIn(String repositoryPath) {
+            return repositoryPath.equals(sourcePath) || repositoryPath.endsWith("/" + sourcePath);
+        }
+    }
+
+    /** Une remarque du compilateur (Error Prone) : fichier, ligne, erreur ou avertissement, règle et message. */
+    public record CompilerWarning(String path, int line, boolean error, String rule, String message) {
+
+        public CompilerWarning {
+            Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(rule, "rule");
+            Objects.requireNonNull(message, "message");
+        }
+    }
+
+    private static final Pattern JAVAC_LINE =
+            Pattern.compile("^(\\S[^:\\n]*\\.java):(\\d+): (warning|error): \\[(\\w+)] (.*)$", Pattern.MULTILINE);
+
+    /**
+     * Lit le rapport XML de SpotBugs ({@code target/spotbugsXml.xml}).
+     *
+     * @return vide si le rapport n'existe pas
+     * @throws IOException si le dossier ne peut pas être parcouru ou si le rapport est illisible
+     */
+    public static Optional<List<Bug>> readBugs(Path root) throws IOException {
+        var reports = find(root, name -> name.equals("spotbugsXml.xml"), "target");
+        if (reports.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Bug> bugs = new ArrayList<>();
+        for (Path report : reports) {
+            try (InputStream in = Files.newInputStream(report)) {
+                bugs.addAll(parseBugs(in));
+            } catch (XMLStreamException e) {
+                throw new IOException("Rapport SpotBugs illisible : " + report.getFileName(), e);
+            }
+        }
+        return Optional.of(bugs);
+    }
+
+    static List<Bug> parseBugs(InputStream in) throws XMLStreamException {
+        XMLStreamReader xml = reader(in);
+        List<Bug> bugs = new ArrayList<>();
+        int depth = 0;
+        int bugDepth = -1;
+        String type = "";
+        String category = "";
+        int priority = 3;
+        String message = "";
+        String sourcePath = "";
+        int line = 0;
+        boolean inMessage = false;
+        while (xml.hasNext()) {
+            int event = xml.next();
+            if (event == XMLStreamConstants.START_ELEMENT) {
+                depth++;
+                String name = xml.getLocalName();
+                if (name.equals("BugInstance")) {
+                    bugDepth = depth;
+                    type = attribute(xml, "type");
+                    category = attribute(xml, "category");
+                    priority = number(attribute(xml, "priority"));
+                    message = "";
+                    sourcePath = "";
+                    line = 0;
+                } else if (bugDepth > 0 && depth == bugDepth + 1 && name.equals("LongMessage")) {
+                    inMessage = true;
+                } else if (bugDepth > 0 && depth == bugDepth + 1 && name.equals("SourceLine")
+                        && attribute(xml, "primary").equals("true")) {
+                    sourcePath = attribute(xml, "sourcepath");
+                    line = number(attribute(xml, "start"));
+                }
+            } else if (event == XMLStreamConstants.CHARACTERS && inMessage) {
+                message = message + xml.getText();
+            } else if (event == XMLStreamConstants.END_ELEMENT) {
+                String name = xml.getLocalName();
+                inMessage = false;
+                if (name.equals("BugInstance") && depth == bugDepth) {
+                    if (!sourcePath.isEmpty() && line > 0) {
+                        bugs.add(new Bug(type, priority, category, sourcePath, line, message.strip()));
+                    }
+                    bugDepth = -1;
+                }
+                depth--;
+            }
+        }
+        xml.close();
+        return bugs;
+    }
+
+    /** Extrait les remarques d'Error Prone de la sortie de {@code javac} ({@code A.java:12: warning: [Règle] texte}). */
+    public static List<CompilerWarning> parseJavac(String output) {
+        List<CompilerWarning> found = new ArrayList<>();
+        var matcher = JAVAC_LINE.matcher(output);
+        while (matcher.find()) {
+            found.add(new CompilerWarning(matcher.group(1), Integer.parseInt(matcher.group(2)),
+                    matcher.group(3).equals("error"), matcher.group(4), matcher.group(5).strip()));
+        }
+        return found;
+    }
+
     static List<TestFailure> parseTests(InputStream in, int[] executed) throws XMLStreamException {
         XMLStreamReader xml = reader(in);
         List<TestFailure> failures = new ArrayList<>();
-        var className = "";
-        var testName = "";
-        var skipped = false;
-        var failed = false;
-        var type = "";
-        var message = "";
+        String className = "";
+        String testName = "";
+        boolean skipped = false;
+        boolean failed = false;
+        String type = "";
+        String message = "";
         StringBuilder details = null;
         while (xml.hasNext()) {
             int event = xml.next();
@@ -262,7 +380,7 @@ public final class BuildReports {
     }
 
     /** Fichiers réguliers (jamais un lien) portant ce nom, dans un dossier de ce nom, sous {@code target/}. */
-    private static List<Path> find(Path root, Predicate<String> fileName, String directoryName) throws IOException {
+    static List<Path> find(Path root, Predicate<String> fileName, String directoryName) throws IOException {
         try (Stream<Path> paths = Files.walk(root, MAX_DEPTH)) {
             return paths
                     .filter(file -> file.getFileName() != null && fileName.test(file.getFileName().toString()))
