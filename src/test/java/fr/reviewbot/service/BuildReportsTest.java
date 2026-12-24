@@ -35,6 +35,20 @@ class BuildReportsTest {
             <package name=""><sourcefile name="Root.java"><line nr="1" mi="1" ci="0"/></sourcefile></package></report>
             """;
 
+    static final String SPOTBUGS = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <BugCollection version="4.9.8"><Project/>
+              <BugInstance type="NP_NULL_ON_SOME_PATH" priority="1" category="CORRECTNESS">
+                <Class classname="a.b.C"><SourceLine classname="a.b.C" start="1" end="50" sourcepath="a/b/C.java" primary="true"/></Class>
+                <Method classname="a.b.C" name="m"><SourceLine classname="a.b.C" start="4" end="9" sourcepath="a/b/C.java"/></Method>
+                <SourceLine classname="a.b.C" start="5" end="5" sourcepath="a/b/C.java" primary="true"/>
+                <ShortMessage>Null pointer</ShortMessage>
+                <LongMessage>Possible null pointer dereference in a.b.C.m()</LongMessage>
+              </BugInstance>
+              <BugInstance type="NO_LINE" priority="2" category="STYLE"><LongMessage>sans ligne</LongMessage></BugInstance>
+            </BugCollection>
+            """;
+
     @TempDir
     Path root;
 
@@ -52,7 +66,7 @@ class BuildReportsTest {
 
         assertThat(counts[0]).isEqualTo(3);
         assertThat(failures).hasSize(2);
-        assertThat(failures.get(0).testName()).isEqualTo("boom");
+        assertThat(failures.getFirst().testName()).isEqualTo("boom");
         assertThat(failures.get(0).message()).isEqualTo("expected 1");
         assertThat(failures.get(0).details()).contains("CTest.java:12");
         assertThat(failures.get(1).type()).isEqualTo("NullPointerException");
@@ -64,11 +78,11 @@ class BuildReportsTest {
         var files = BuildReports.parseCoverage(new ByteArrayInputStream(JACOCO.getBytes(StandardCharsets.UTF_8)));
 
         assertThat(files).hasSize(2);
-        assertThat(files.get(0).sourcePath()).isEqualTo("a/b/C.java");
-        assertThat(files.get(0).uncovered()).containsExactly(4);
-        assertThat(files.get(0).covered()).containsExactlyInAnyOrder(3, 5);
-        assertThat(files.get(0).isExecutable(4)).isTrue();
-        assertThat(files.get(0).isExecutable(99)).isFalse();
+        assertThat(files.getFirst().sourcePath()).isEqualTo("a/b/C.java");
+        assertThat(files.getFirst().uncovered()).containsExactly(4);
+        assertThat(files.getFirst().covered()).containsExactlyInAnyOrder(3, 5);
+        assertThat(files.getFirst().isExecutable(4)).isTrue();
+        assertThat(files.getFirst().isExecutable(99)).isFalse();
         assertThat(files.get(1).sourcePath()).isEqualTo("Root.java");
     }
 
@@ -154,4 +168,50 @@ class BuildReportsTest {
         assertThat(failure.message()).isEmpty();
         assertThat(new BuildReports.FileCoverage("A.java", Set.of(1), Set.of()).isExecutable(1)).isTrue();
     }
+
+    @Test
+    void spotbugsKeepsThePrimaryLineOfEachBugAndIgnoresBugsWithoutOne() throws Exception {
+        var bugs = BuildReports.parseBugs(new ByteArrayInputStream(SPOTBUGS.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(bugs).hasSize(1);
+        var bug = bugs.getFirst();
+        assertThat(bug.type()).isEqualTo("NP_NULL_ON_SOME_PATH");
+        assertThat(bug.priority()).isEqualTo(1);
+        assertThat(bug.category()).isEqualTo("CORRECTNESS");
+        assertThat(bug.line()).isEqualTo(5);
+        assertThat(bug.message()).isEqualTo("Possible null pointer dereference in a.b.C.m()");
+        assertThat(bug.isIn("src/main/java/a/b/C.java")).isTrue();
+        assertThat(bug.isIn("src/main/java/a/b/D.java")).isFalse();
+    }
+
+    @Test
+    void readsTheSpotbugsReportUnderTarget() throws Exception {
+        assertThat(BuildReports.readBugs(root)).isEmpty();
+        write("target/spotbugsXml.xml", SPOTBUGS);
+
+        assertThat(BuildReports.readBugs(root).orElseThrow()).hasSize(1);
+    }
+
+    @Test
+    void errorProneWarningsAreExtractedFromJavacOutput() {
+        String output = """
+                src/main/java/a/b/C.java:12: warning: [UnusedVariable] The local variable 'x' is never read.
+                    int x = 1;
+                        ^
+                    (see https://errorprone.info/bugpattern/UnusedVariable)
+                src/main/java/a/b/D.java:3: error: [ReturnValueIgnored] Return value is ignored
+                Note: Some input files use unchecked operations.
+                """;
+
+        var warnings = BuildReports.parseJavac(output);
+
+        assertThat(warnings).hasSize(2);
+        assertThat(warnings.getFirst().path()).isEqualTo("src/main/java/a/b/C.java");
+        assertThat(warnings.getFirst().line()).isEqualTo(12);
+        assertThat(warnings.getFirst().error()).isFalse();
+        assertThat(warnings.get(0).rule()).isEqualTo("UnusedVariable");
+        assertThat(warnings.get(1).error()).isTrue();
+        assertThat(BuildReports.parseJavac("rien à signaler")).isEmpty();
+    }
 }
+
