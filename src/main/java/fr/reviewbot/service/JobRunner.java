@@ -198,5 +198,8 @@ public final class  JobRunner implements ProcessJobs {
                     : ReviewTransitions.requeued(review));
         });
     }
-
+    private static String describe(RuntimeException error) {
+        String text = error.getMessage();
+        return text == null || text.isBlank() ? error.getClass().getSimpleName() : text;
+    }
 }
